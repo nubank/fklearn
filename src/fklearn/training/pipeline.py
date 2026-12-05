@@ -92,6 +92,8 @@ def build_pipeline(*learners: LearnerFnType, has_repeated_learners: bool = False
             model_objects = {}
             if learner_log.get("obj"):
                 model_objects["obj"] = learner_log.pop("obj")
+            elif "object" in learner_log:
+                model_objects["obj"] = learner_log["object"]
 
             serialisation[learner_name].append({"fn": learner_fn, "log": learner_log, **model_objects})
             logs.append(learner_log)

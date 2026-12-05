@@ -174,6 +174,24 @@ def test_build_pipeline_serialisation():
     assert "obj" not in log.keys()
 
 
+def test_build_pipeline_preserves_each_learner_object():
+    first_model = object()
+    second_model = object()
+
+    def first_learner(df):
+        return lambda data: data, df, {"first_learner": {}, "object": first_model}
+
+    def second_learner(df):
+        return lambda data: data, df, {"second_learner": {}, "object": second_model}
+
+    _, _, log = build_pipeline(first_learner, second_learner)(pd.DataFrame({"x": [1]}))
+
+    learners = log["__fkml__"]["learners"]
+    assert learners["first_learner"]["obj"] is first_model
+    assert learners["second_learner"]["obj"] is second_model
+    assert log["object"] is second_model
+
+
 @pytest.mark.parametrize("has_repeated_learners", [False, True])
 def test_build_pipeline_with_onehotencoder(has_repeated_learners):
     df_train = pd.DataFrame(
