@@ -169,6 +169,22 @@ def test_build_pipeline_nested(has_repeated_learners):
     assert nested_log["__fkml__"]["pipeline"] == ["pipeline", "linear_regression_learner"]
 
 
+def test_build_pipeline_predict_fn_with_optional_df():
+    df = pd.DataFrame({"x1": [1.0, 2.0]})
+
+    def learner(df):
+        def p(dataset, df=None, mult=2):
+            return dataset.assign(x1=dataset.x1 * mult)
+
+        return p, p(df), {"learner": {}}
+
+    # "df" is the dataset of the pipeline, so only the other optional argument can be passed on
+    for pipeline in (build_pipeline(learner), build_pipeline(build_pipeline(learner))):
+        predict_fn, _, _ = pipeline(df)
+        assert predict_fn(df).x1.tolist() == [2.0, 4.0]
+        assert predict_fn(df, mult=3).x1.tolist() == [3.0, 6.0]
+
+
 def test_build_pipeline_serialisation():
     df_train = pd.DataFrame({"id": ["id1"], "x1": [10.0], "y": [2.3]})
 

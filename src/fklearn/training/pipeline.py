@@ -111,6 +111,7 @@ def build_pipeline(*learners: LearnerFnType, has_repeated_learners: bool = False
             name: param.replace(kind=Parameter.KEYWORD_ONLY)
             for fn in fns
             for name, param in list(signature(fn).parameters.items())[1:]
+            if name != "df"  # reserved for the dataset of the pipeline itself
         }
         predict_fn.__signature__ = Signature(  # type: ignore[attr-defined]
             [Parameter("df", Parameter.POSITIONAL_OR_KEYWORD, annotation=pd.DataFrame), *optional_args.values()],
