@@ -5,9 +5,9 @@ import pandas as pd
 import pytest
 import toolz as fp
 
-from fklearn.training.imputation import placeholder_imputer
+from fklearn.training.imputation import imputer, placeholder_imputer
 from fklearn.training.pipeline import build_pipeline
-from fklearn.training.regression import xgb_regression_learner
+from fklearn.training.regression import linear_regression_learner, xgb_regression_learner
 from fklearn.training.transformation import count_categorizer, onehot_categorizer
 
 
@@ -134,6 +134,55 @@ def test_build_pipeline_predict_arguments_assertion(has_repeated_learners):
 
     with pytest.raises(ValueError):
         build_pipeline(invalid_learner, has_repeated_learners=has_repeated_learners)(test_df)
+
+
+@pytest.mark.parametrize("has_repeated_learners", [False, True])
+def test_build_pipeline_nested(has_repeated_learners):
+    df_train = pd.DataFrame({"x1": [1.0, None, 3.0, 4.0], "x2": [0.0, 1.0, None, 1.0], "y": [2.0, 4.0, 6.0, 9.0]})
+    df_test = pd.DataFrame({"x1": [None, 5.0], "x2": [1.0, None]})
+
+    def mult_learner(df):
+        def p(dataset, mult=2):
+            return dataset.assign(x1=dataset.x1 * mult)
+
+        return p, p(df), {"mult_learner": {}}
+
+    impute = imputer(columns_to_impute=["x1", "x2"], impute_strategy="median")
+    regression = linear_regression_learner(features=["x1", "x2"], target="y")
+
+    flat = build_pipeline(impute, mult_learner, regression, has_repeated_learners=has_repeated_learners)
+    nested = build_pipeline(
+        build_pipeline(impute, build_pipeline(mult_learner), has_repeated_learners=has_repeated_learners),
+        regression,
+        has_repeated_learners=has_repeated_learners,
+    )
+
+    flat_fn, flat_train, _ = flat(df_train)
+    nested_fn, nested_train, nested_log = nested(df_train)
+
+    pd.testing.assert_frame_equal(nested_train, flat_train)
+    pd.testing.assert_frame_equal(nested_fn(df_test), flat_fn(df_test))
+    # The optional arguments have to reach the predict functions of the inner pipelines
+    pd.testing.assert_frame_equal(nested_fn(df_test, mult=3), flat_fn(df_test, mult=3))
+    assert not nested_fn(df_test, mult=3).equals(nested_fn(df_test))
+
+    assert nested_log["__fkml__"]["pipeline"] == ["pipeline", "linear_regression_learner"]
+
+
+def test_build_pipeline_predict_fn_with_optional_df():
+    df = pd.DataFrame({"x1": [1.0, 2.0]})
+
+    def learner(df):
+        def p(dataset, df=None, mult=2):
+            return dataset.assign(x1=dataset.x1 * mult)
+
+        return p, p(df), {"learner": {}}
+
+    # "df" is the dataset of the pipeline, so only the other optional argument can be passed on
+    for pipeline in (build_pipeline(learner), build_pipeline(build_pipeline(learner))):
+        predict_fn, _, _ = pipeline(df)
+        assert predict_fn(df).x1.tolist() == [2.0, 4.0]
+        assert predict_fn(df, mult=3).x1.tolist() == [3.0, 6.0]
 
 
 def test_build_pipeline_serialisation():

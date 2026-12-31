@@ -1,5 +1,5 @@
 from collections import defaultdict
-from inspect import Parameter, signature
+from inspect import Parameter, Signature, signature
 from typing import Dict
 
 import pandas as pd
@@ -104,6 +104,19 @@ def build_pipeline(*learners: LearnerFnType, has_repeated_learners: bool = False
             # Partially apply the arguments to the predict functions when applicable
             fns_with_args = [fp.curry(fn)(**args) if len(args) > 0 else fn for fn, args in zip(fns, fns_args)]
             return fp.pipe(df, *fns_with_args)
+
+        # List the optional arguments of the predict functions in the signature, instead of a generic **kwargs.
+        # This way a pipeline can be a learner of another pipeline, which passes on the arguments that it finds here.
+        optional_args = {
+            name: param.replace(kind=Parameter.KEYWORD_ONLY)
+            for fn in fns
+            for name, param in list(signature(fn).parameters.items())[1:]
+            if name != "df"  # reserved for the dataset of the pipeline itself
+        }
+        predict_fn.__signature__ = Signature(  # type: ignore[attr-defined]
+            [Parameter("df", Parameter.POSITIONAL_OR_KEYWORD, annotation=pd.DataFrame), *optional_args.values()],
+            return_annotation=pd.DataFrame,
+        )
 
         serialisation_logs = {k: v if has_repeated_learners else v[-1] for k, v in serialisation.items()}
 
